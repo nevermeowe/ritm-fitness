@@ -1,5 +1,6 @@
 """Модель данных, имитация браслета и статистика приложения «Ритм»."""
 from copy import deepcopy
+from functools import wraps
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 import hashlib
@@ -10,6 +11,19 @@ import random
 
 DEFAULT_PROFILE = dict(name="Пользователь", age=25, height_cm=170,
                        weight_kg=70.0, step_goal=10000, sleep_goal=8.0)
+
+
+def transactional(method):
+    """Ошибочная запись не оставляет в памяти несохранённые изменения."""
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        previous = deepcopy(self.data)
+        try:
+            return method(self, *args, **kwargs)
+        except Exception:
+            self.data = previous
+            raise
+    return wrapped
 
 
 def number(value, label, low, high, integer=False):
@@ -124,6 +138,7 @@ class FitnessStore:
             if temporary.exists():
                 temporary.unlink()
 
+    @transactional
     def sync(self, now=None):
         now = now or datetime.now()
         today = now.date()
@@ -158,6 +173,7 @@ class FitnessStore:
         self.save()
         return added
 
+    @transactional
     def update_profile(self, values, today=None):
         profile = validate_profile(values)
         today = today or date.today()
@@ -167,6 +183,7 @@ class FitnessStore:
         self.data["days"][today.isoformat()]["weight_kg"] = profile["weight_kg"]
         self.save()
 
+    @transactional
     def save_manual(self, weight, water, today=None):
         today = today or date.today()
         parsed_weight = None if str(weight).strip() == "" else number(weight, "Вес, кг", 10, 400)
